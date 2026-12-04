@@ -28,15 +28,33 @@
   const $ = (id) => document.getElementById(id);
   const root = document.documentElement;
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const themeControl = $('theme-control');
   const themeButton = $('theme-button');
   const themeMenu = $('theme-menu');
   const themeOptions = themeMenu.querySelectorAll('[data-mode]');
   const artwork = $('artwork');
+  const overview = $('overview');
+  const mapStage = $('map-stage');
+  const mapViewport = $('map-viewport');
+  const mapPanel = $('map-panel');
+  const mapFields = indexPanel(mapPanel);
+  const mapPreview = mapPanel.cloneNode(true);
+  const previewFields = indexPanel(mapPreview);
+  for (const field of Object.values(previewFields)) field.removeAttribute('id');
+  mapPreview.removeAttribute('id');
+  mapPreview.classList.add('map-preview');
+  mapPreview.setAttribute('aria-hidden', 'true');
+  mapPreview.inert = true;
+  mapPreview.hidden = true;
+  mapViewport.append(mapPreview);
   const hero = $('hero');
   const mapToggle = $('map-toggle');
   const schedule = $('schedule');
+  const scheduleShade = $('schedule-shade');
   const scheduleToggle = $('schedule-toggle');
+  const scheduleClose = $('schedule-close');
+  const scheduleHandoff = $('schedule-handoff');
   const scheduleList = $('schedule-list');
 
   let current;
@@ -45,7 +63,13 @@
   let currentBlock;
   let mapKey;
   let scheduleKey;
+  let mapMotion;
+  let scheduleMotion;
   const images = new Map();
+
+  function indexPanel(panel) {
+    return Object.fromEntries(Array.from(panel.querySelectorAll('[id]'), (field) => [field.id, field]));
+  }
 
   function rotationAt(now) {
     if (now < SPLIT_START) return { phase: 'upcoming' };
@@ -101,43 +125,53 @@
     img.src = './maps/' + map.image;
     images.set(map, img);
     artwork.append(img);
+    img.decode?.().catch(() => {});
+  }
+
+  function renderMapPanel(fields, date, preview) {
+    const active = current.phase === 'active';
+    fields['rotation-details'].hidden = !active;
+    if (!active) {
+      fields['map-status'].textContent = '排位赛段';
+      const upcoming = current.phase === 'upcoming';
+      const splitStart = new Date(SPLIT_START);
+      fields['map-name'].textContent = upcoming ? '赛段尚未开始' : '本赛段已结束';
+      fields['map-caption'].textContent = upcoming
+        ? dayLabel(splitStart) + ' ' + fmtTime(splitStart) + ' 开始'
+        : '等待新赛段排期更新';
+      return;
+    }
+
+    const slot = preview ? next : current;
+    const start = new Date(slot.start);
+    const end = new Date(slot.end);
+    fields['map-status'].textContent = preview ? '下一张地图' : '当前地图';
+    fields['map-name'].textContent = slot.map.name;
+    fields['map-caption'].textContent = slot.map.en;
+    fields['count-label'].textContent = preview ? dayLabel(start) + ' 开始' : (next ? '距离轮换' : '距离赛段结束');
+    fields.progress.hidden = preview;
+    fields['start-label'].textContent = preview ? '持续' : '开始';
+    fields['start-time'].textContent = preview
+      ? fmtDuration(Math.floor((slot.end - slot.start) / 60_000))
+      : relativeTime(date, start);
+    fields['end-time'].textContent = relativeTime(preview ? start : date, end);
+    if (preview) fields.countdown.textContent = fmtTime(start);
   }
 
   function renderMap(date) {
     const active = current.phase === 'active';
     const slot = showingNext ? next : current;
     hero.dataset.view = active ? (showingNext ? 'next' : 'current') : 'idle';
-    $('rotation-details').hidden = !active;
-    mapToggle.hidden = !next;
+    mapStage.toggleAttribute('data-map-draggable', Boolean(next));
+    mapToggle.hidden = mapPreview.hidden = !next;
     artwork.hidden = !active;
-    if (!active) {
-      $('map-status').textContent = '排位赛段';
-      const upcoming = current.phase === 'upcoming';
-      const splitStart = new Date(SPLIT_START);
-      $('map-name').textContent = upcoming ? '赛段尚未开始' : '本赛段已结束';
-      $('map-caption').textContent = upcoming
-        ? dayLabel(splitStart) + ' ' + fmtTime(splitStart) + ' 开始'
-        : '等待新赛段排期更新';
-      return;
+    renderMapPanel(mapFields, date, showingNext);
+    if (active) loadArtwork(current.map);
+    if (next) {
+      loadArtwork(next.map);
+      renderMapPanel(previewFields, date, !showingNext);
     }
-
-    loadArtwork(slot.map);
-    if (next) loadArtwork(next.map);
     for (const [map, image] of images) image.classList.toggle('is-visible', map === slot.map);
-
-    const start = new Date(slot.start);
-    const end = new Date(slot.end);
-    $('map-status').textContent = showingNext ? '下一张地图' : '当前地图';
-    $('map-name').textContent = slot.map.name;
-    $('map-caption').textContent = slot.map.en;
-    $('count-label').textContent = showingNext ? dayLabel(start) + ' 开始' : (next ? '距离轮换' : '距离赛段结束');
-    $('progress').hidden = showingNext;
-    $('start-label').textContent = showingNext ? '持续' : '开始';
-    $('start-time').textContent = showingNext
-      ? fmtDuration(Math.floor((slot.end - slot.start) / 60_000))
-      : relativeTime(date, start);
-    $('end-time').textContent = relativeTime(showingNext ? start : date, end);
-    if (showingNext) $('countdown').textContent = fmtTime(start);
 
     if (next) {
       $('map-toggle-label').textContent = showingNext ? '返回当前地图' : '下一张 · ' + next.map.name;
@@ -148,13 +182,13 @@
     }
   }
 
-  function renderCountdown(now) {
+  function renderCountdown(fields, now) {
     const value = fmtCountdown(current.end - now);
     const percent = (now - current.start) / (current.end - current.start) * 100;
-    $('countdown').textContent = value;
-    $('progress-fill').style.width = percent.toFixed(2) + '%';
-    $('progress').setAttribute('aria-valuenow', Math.round(percent));
-    $('progress').setAttribute('aria-valuetext', '剩余 ' + value);
+    fields.countdown.textContent = value;
+    fields['progress-fill'].style.width = percent.toFixed(2) + '%';
+    fields.progress.setAttribute('aria-valuenow', Math.round(percent));
+    fields.progress.setAttribute('aria-valuetext', '剩余 ' + value);
   }
 
   function renderSchedule(date, localKey) {
@@ -199,12 +233,13 @@
     scheduleList.scrollTop = previousScroll;
   }
 
-  function tick() {
+  function tick(prepareSchedule = false) {
     const date = new Date();
     const now = date.getTime();
     current = rotationAt(now);
     const block = current.start ?? current.phase;
     if (currentBlock !== block) {
+      resetMapMotion();
       currentBlock = block;
       showingNext = false;
       next = current.phase === 'active' && current.end < SPLIT_END ? rotationAt(current.end) : null;
@@ -217,8 +252,8 @@
       mapKey = key;
       renderMap(date);
     }
-    if (current.phase === 'active' && !showingNext) renderCountdown(now);
-    if (schedule.open) renderSchedule(date, localKey);
+    if (current.phase === 'active') renderCountdown(showingNext ? previewFields : mapFields, now);
+    if (schedule.open || prepareSchedule) renderSchedule(date, localKey);
   }
 
   function applyTheme(mode) {
@@ -274,52 +309,351 @@
     if (root.dataset.themeMode === 'auto') applyTheme('auto');
   });
 
-  function setMapView(preview) {
-    if (!next || showingNext === preview) return;
-    showingNext = preview;
-    tick();
+  const clamp = (value) => Math.max(0, Math.min(1, value));
+  function smooth(value) {
+    const t = clamp(value);
+    return t * t * (3 - 2 * t);
   }
 
-  function openSchedule() {
-    if (schedule.open) return;
+  function stopFrame(motion) {
+    cancelAnimationFrame(motion.frame);
+    motion.frame = 0;
+  }
+
+  function settle(motion, target, releaseSpeed) {
+    stopFrame(motion);
+    motion.target = target;
+    const from = motion.progress;
+    const delta = target - from;
+    const distance = Math.abs(delta);
+    if (reducedMotion.matches || distance < 0.004) {
+      motion.finish(target);
+      return;
+    }
+
+    const duration = motion.duration(distance);
+    const start = performance.now();
+    const slope = releaseSpeed === undefined ? 0.9
+      : Math.max(0, Math.min(2.6, releaseSpeed * duration / delta));
+    function frame(now) {
+      const t = clamp((now - start) / duration);
+      motion.progress = from + delta * motion.ease(t, slope);
+      motion.paint();
+      if (t < 1) motion.frame = requestAnimationFrame(frame);
+      else motion.finish(target);
+    }
+    motion.frame = requestAnimationFrame(frame);
+  }
+
+  function resetMapMotion() {
+    if (!mapMotion) return;
+    stopFrame(mapMotion);
+    mapMotion.done = true;
+    mapMotion.image.classList.remove('is-preview');
+    mapPanel.style.removeProperty('transform');
+    mapPreview.style.removeProperty('transform');
+    artwork.style.removeProperty('--art-preview');
+    mapToggle.style.removeProperty('--map-action-opacity');
+    mapStage.removeAttribute('data-map-moving');
+    mapMotion = null;
+  }
+
+  function beginMapMotion() {
+    if (mapMotion) return mapMotion;
+    if (!next || schedule.open) return null;
+
+    const motion = {
+      progress: 0, target: 0, frame: 0,
+      direction: showingNext ? 1 : -1,
+      distance: mapViewport.clientHeight,
+      image: images.get((showingNext ? current : next).map),
+      duration: (distance) => 270 * (0.52 + 0.48 * distance),
+      ease: (t, slope) => smooth(t) + slope * t * (1 - t) ** 2,
+      paint() {
+        const p = this.progress;
+        // 两个同高面板首尾相接，信息在同一个窗口内裁切。
+        mapPanel.style.transform = 'translate3d(0,' + (this.direction * p * 100) + '%,0)';
+        mapPreview.style.transform = 'translate3d(0,' + (-this.direction * (1 - p) * 100) + '%,0)';
+        artwork.style.setProperty('--art-preview', smooth((p - 0.35) / 0.3));
+        mapToggle.style.setProperty('--map-action-opacity', 1 - smooth(p / 0.16));
+      },
+      finish(target) {
+        resetMapMotion();
+        if (target) {
+          showingNext = !showingNext;
+          tick();
+        }
+      },
+    };
+    mapMotion = motion;
+    if (!reducedMotion.matches) {
+      mapStage.setAttribute('data-map-moving', '');
+      motion.image.classList.add('is-preview');
+      motion.paint();
+    }
+    return motion;
+  }
+
+  function beginScheduleMotion() {
+    if (scheduleMotion) return scheduleMotion;
+    resetMapMotion();
     closeThemeMenu();
-    schedule.showModal();
-    tick();
+    const wasOpen = schedule.open;
+    // 开始拖动时先显示面板，完成后交给原生模态框管理焦点和键盘。
+    if (!wasOpen) schedule.setAttribute('open', '');
+    const origin = scheduleToggle.getBoundingClientRect();
+    const panel = schedule.getBoundingClientRect();
+    const fullWidth = panel.width >= window.innerWidth - 1;
+    const inset = Math.max(0, (panel.width - origin.width) / 2);
+    const startScale = Math.max(1, origin.width / panel.width);
+    const left = origin.left - panel.left - inset;
+    const top = origin.top - panel.top;
+    const clipBottom = Math.max(0, panel.height - origin.height);
+    const radius = parseFloat(getComputedStyle(scheduleToggle).borderTopLeftRadius);
+    const panelRadius = parseFloat(getComputedStyle(schedule).borderTopLeftRadius);
+
+    const motion = {
+      progress: Number(wasOpen), target: Number(wasOpen), frame: 0,
+      direction: -1,
+      distance: Math.min(380, Math.max(180, window.innerHeight * 0.48)),
+      duration: (distance) => distance < 0.18 ? 90 + distance / 0.18 * 190 : 280 + (distance - 0.18) / 0.82 * 100,
+      ease: (t) => (1 - (1 + 7 * t) * Math.exp(-7 * t)) / (1 - 8 * Math.exp(-7)),
+      paint() {
+        const p = this.progress;
+        const rest = 1 - p;
+        const side = inset * rest;
+        const scale = 1 + (startScale - 1) * rest;
+        const dim = smooth(p / 0.75);
+        const corner = radius * rest + panelRadius * p;
+        // 固定列表尺寸，只移动和裁切面板，拖动中不重新排版日期卡。
+        schedule.style.visibility = p === 0 ? 'hidden' : '';
+        schedule.style.transform = 'translate3d(' + left * rest + 'px,' + top * rest + 'px,0) scaleX(' + scale + ')';
+        schedule.style.clipPath = 'inset(0 ' + side + 'px ' + clipBottom * rest + 'px ' + side + 'px round ' + corner + 'px)';
+        schedule.style.setProperty('--schedule-inset', side + 'px');
+        schedule.style.setProperty('--schedule-entry-scale', 1 / scale);
+        schedule.style.setProperty('--schedule-surface', p * 100 + '%');
+        schedule.style.setProperty('--schedule-entry-opacity', 1 - smooth((p - 0.06) / 0.21));
+        schedule.style.setProperty('--schedule-title-opacity', smooth((p - 0.27) / 0.16));
+        schedule.style.setProperty('--schedule-title-scale', 1 - 0.28 * rest);
+        schedule.style.setProperty('--schedule-close-opacity', smooth((p - 0.4) / 0.5));
+        schedule.style.setProperty('--schedule-content-opacity', smooth((p - 0.12) / 0.5));
+        schedule.style.setProperty('--schedule-dim', dim);
+        scheduleShade.style.opacity = dim;
+        if (fullWidth) overview.style.transform = 'scale(' + (1 - 0.025 * p) + ')';
+        scheduleToggle.style.opacity = p === 0 ? '' : '0';
+      },
+      finish(target) {
+        stopFrame(this);
+        this.done = true;
+        scheduleMotion = null;
+        schedule.removeAttribute('data-moving');
+        schedule.removeAttribute('data-pulling');
+        schedule.removeAttribute('style');
+        scheduleHandoff.hidden = true;
+        scheduleShade.hidden = true;
+        overview.style.removeProperty('transform');
+        scheduleToggle.style.removeProperty('opacity');
+        scheduleToggle.setAttribute('aria-expanded', String(Boolean(target)));
+        if (target) {
+          if (!wasOpen) {
+            schedule.removeAttribute('open');
+            schedule.showModal();
+          }
+          tick();
+        } else if (wasOpen) {
+          schedule.close();
+        } else {
+          schedule.removeAttribute('open');
+        }
+      },
+    };
+    scheduleMotion = motion;
+    if (!wasOpen) tick();
+    if (!reducedMotion.matches) {
+      schedule.dataset.moving = '';
+      schedule.style.setProperty('--schedule-entry-height', origin.height + 'px');
+      scheduleShade.hidden = wasOpen;
+      scheduleHandoff.hidden = false;
+      motion.paint();
+    }
+    return motion;
   }
 
-  function bindVerticalSwipe(element, onSwipe) {
-    let start;
+  function setScheduleOpen(open) {
+    if (!scheduleMotion && open === schedule.open) return;
+    settle(beginScheduleMotion(), Number(open));
+  }
+
+  function dragMotion(motion, threshold) {
+    stopFrame(motion);
+    const from = motion.progress;
+    const fallback = motion.target;
+    const ratio = motion.direction / motion.distance;
+    let distance = 0;
+    return {
+      move(dy) {
+        if (motion.done) return;
+        distance = dy;
+        motion.progress = clamp(from + dy * ratio);
+        if (motion.frame || reducedMotion.matches) return;
+        motion.frame = requestAnimationFrame(() => {
+          motion.frame = 0;
+          motion.paint();
+        });
+      },
+      release(velocity, cancelled) {
+        if (motion.done) return;
+        const projected = motion.progress + (Math.abs(distance) >= 18 ? velocity * ratio * 120 : 0);
+        settle(motion, cancelled ? fallback : Number(projected >= threshold), velocity * ratio);
+      },
+    };
+  }
+
+  let ignoreClickUntil = 0;
+
+  function bindVerticalDrag(element, begin) {
+    let drag;
+    function release(cancelled) {
+      if (drag?.control) {
+        const speed = performance.now() - drag.time < 95 ? drag.velocity : 0;
+        ignoreClickUntil = performance.now() + 250;
+        drag.control.release(speed, cancelled);
+      }
+      drag = null;
+    }
+
     element.addEventListener('pointerdown', (event) => {
-      if (!event.isPrimary || event.pointerType === 'mouse') return;
-      start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      if (!event.isPrimary) {
+        release(true);
+        return;
+      }
+      if (event.button !== 0) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, lastY: event.clientY,
+        time: performance.now(), velocity: 0 };
+    });
+    element.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== drag?.id) return;
+      const dy = event.clientY - drag.y;
+      if (!drag.control) {
+        const dx = Math.abs(event.clientX - drag.x);
+        if (Math.max(dx, Math.abs(dy)) < 8) return;
+        drag.control = Math.abs(dy) > dx * 1.18 ? begin(dy) : null;
+        if (!drag.control) {
+          drag = null;
+          return;
+        }
+        element.setPointerCapture(event.pointerId);
+      }
+      if (event.cancelable) event.preventDefault();
+      const now = performance.now();
+      const elapsed = now - drag.time;
+      if (elapsed > 1) drag.velocity = drag.velocity * 0.25 + (event.clientY - drag.lastY) / elapsed * 0.75;
+      drag.time = now;
+      drag.lastY = event.clientY;
+      drag.control.move(dy);
     });
     element.addEventListener('pointerup', (event) => {
-      if (start?.id !== event.pointerId) return;
-      const dx = event.clientX - start.x;
-      const dy = event.clientY - start.y;
-      start = null;
-      if (Math.abs(dy) > Math.max(42, Math.abs(dx) * 1.5)) onSwipe(dy < 0);
+      if (event.pointerId === drag?.id) release(false);
     });
-    element.addEventListener('pointercancel', () => { start = null; });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      element.addEventListener(type, (event) => {
+        if (type === 'lostpointercapture' && event.target !== element) return;
+        if (event.pointerId === drag?.id) release(true);
+      });
+    }
   }
 
-  mapToggle.addEventListener('click', () => setMapView(!showingNext));
-  bindVerticalSwipe(artwork, setMapView);
-  scheduleToggle.addEventListener('click', openSchedule);
-  bindVerticalSwipe(scheduleToggle, (up) => { if (up) openSchedule(); });
-  $('schedule-close').addEventListener('click', () => schedule.close());
+  // 排期优先交给浏览器原生滚动，列表到顶后才接管继续下拉的部分。
+  let listPull;
+  scheduleList.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1 || scheduleMotion) return;
+    const touch = event.touches[0];
+    listPull = {
+      id: touch.identifier, x: touch.clientX, lastY: touch.clientY, time: event.timeStamp, velocity: 0,
+      edge: scheduleList.scrollTop <= 0 ? touch.clientY : null,
+    };
+  }, { passive: true });
+  scheduleList.addEventListener('touchmove', (event) => {
+    const touch = event.changedTouches[0];
+    if (touch?.identifier !== listPull?.id || !listPull || event.touches.length !== 1) return;
+    const dy = touch.clientY - listPull.lastY;
+    const elapsed = event.timeStamp - listPull.time;
+    if (elapsed > 1) listPull.velocity = listPull.velocity * 0.25 + dy / elapsed * 0.75;
+    listPull.lastY = touch.clientY;
+    listPull.time = event.timeStamp;
+    if (!listPull.control) {
+      if (scheduleList.scrollTop > 0) {
+        listPull.edge = null;
+        return;
+      }
+      if (listPull.edge === null || dy <= 0) listPull.edge = touch.clientY;
+      const travel = touch.clientY - listPull.edge;
+      if (travel < 22 || travel <= Math.abs(touch.clientX - listPull.x) * 1.18) return;
+      schedule.dataset.pulling = '';
+      listPull.control = dragMotion(beginScheduleMotion(), 0.5);
+    }
+    listPull.control.move(touch.clientY - listPull.edge - 22);
+  }, { passive: true });
+  for (const type of ['touchend', 'touchcancel']) {
+    scheduleList.addEventListener(type, (event) => {
+      if (!listPull || event.changedTouches[0]?.identifier !== listPull.id) return;
+      const speed = event.timeStamp - listPull.time < 95 ? listPull.velocity : 0;
+      listPull.control?.release(speed, type === 'touchcancel');
+      listPull = null;
+    }, { passive: true });
+  }
+
+  document.addEventListener('click', (event) => {
+    if (event.detail > 0 && performance.now() < ignoreClickUntil) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  mapToggle.addEventListener('click', () => {
+    const target = mapMotion ? 1 - mapMotion.target : 1;
+    const motion = beginMapMotion();
+    if (motion) settle(motion, target);
+  });
+  bindVerticalDrag(mapStage, (dy) => {
+    if (!mapMotion && (dy < 0) === showingNext) return null;
+    const motion = beginMapMotion();
+    return motion ? dragMotion(motion, 0.46) : null;
+  });
+  scheduleToggle.addEventListener('click', () => setScheduleOpen(true));
+  scheduleClose.addEventListener('click', () => setScheduleOpen(false));
+  bindVerticalDrag(scheduleToggle, (dy) => dy < 0 || scheduleMotion ? dragMotion(beginScheduleMotion(), 0.5) : null);
+  bindVerticalDrag($('schedule-head'), (dy) => dy > 0 || scheduleMotion ? dragMotion(beginScheduleMotion(), 0.5) : null);
   schedule.addEventListener('click', (event) => {
-    if (event.target === schedule) schedule.close();
+    if (event.target === schedule) setScheduleOpen(false);
+  });
+  schedule.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    setScheduleOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && scheduleMotion && !schedule.matches(':modal')) {
+      event.preventDefault();
+      setScheduleOpen(false);
+    }
   });
   schedule.addEventListener('close', () => {
     if (!schedule.open) scheduleToggle.focus({ preventScroll: true });
   });
+  function finishActiveMotion() {
+    if (mapMotion) mapMotion.finish(mapMotion.target);
+    if (scheduleMotion) scheduleMotion.finish(scheduleMotion.target);
+  }
+  window.addEventListener('resize', finishActiveMotion);
+  reducedMotion.addEventListener('change', finishActiveMotion);
 
   $('season-info').textContent = '赛季 ' + SEASON.number + ' · 赛段 ' + SEASON.split;
   $('season-duration').textContent = fmtDuration(SEASON.durationMinutes) + '/张';
   document.title = 'APEX 排位地图轮换 · 赛季 ' + SEASON.number;
   applyTheme(root.dataset.themeMode);
   tick();
+  if (window.requestIdleCallback) requestIdleCallback(() => tick(true), { timeout: 500 });
+  else setTimeout(() => tick(true), 100);
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 })();

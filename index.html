@@ -22,7 +22,7 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
-  <main class="wrap">
+  <main class="wrap" id="overview">
     <header class="top">
       <span class="app-mark" aria-hidden="true">
         <svg class="icon" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>
@@ -46,32 +46,34 @@
       </div>
     </header>
 
-    <div class="map-stage">
+    <div class="map-stage" id="map-stage">
       <div class="artwork" id="artwork" aria-hidden="true" hidden></div>
       <section class="hero" id="hero" aria-labelledby="map-name">
-        <div class="map-panel" id="map-panel">
-          <div class="map-heading">
-            <p class="map-status" id="map-status">排位赛段</p>
-            <h2 id="map-name" aria-live="polite">正在读取排位地图</h2>
-            <p class="map-caption" id="map-caption"></p>
-            <noscript>请启用 JavaScript 查看地图轮换。</noscript>
-          </div>
-          <div class="rotation-details" id="rotation-details" hidden>
-            <p class="count-label" id="count-label">距离轮换</p>
-            <p class="count" id="countdown">—</p>
-            <div class="progress-slot">
-              <div class="progress" id="progress" role="progressbar" aria-label="当前时段进度"
-                   aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <div class="progress-fill" id="progress-fill"></div>
-              </div>
+        <div class="map-viewport" id="map-viewport">
+          <div class="map-panel" id="map-panel">
+            <div class="map-heading">
+              <p class="map-status" id="map-status">排位赛段</p>
+              <h2 id="map-name" aria-live="polite">正在读取排位地图</h2>
+              <p class="map-caption" id="map-caption"></p>
+              <noscript>请启用 JavaScript 查看地图轮换。</noscript>
             </div>
-            <dl class="times">
-              <div><dt id="start-label">开始</dt><dd id="start-time">—</dd></div>
-              <div><dt>结束</dt><dd id="end-time">—</dd></div>
-            </dl>
+            <div class="rotation-details" id="rotation-details" hidden>
+              <p class="count-label" id="count-label">距离轮换</p>
+              <p class="count" id="countdown">—</p>
+              <div class="progress-slot">
+                <div class="progress" id="progress" role="progressbar" aria-label="当前时段进度"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div class="progress-fill" id="progress-fill"></div>
+                </div>
+              </div>
+              <dl class="times">
+                <div><dt id="start-label">开始</dt><dd id="start-time">—</dd></div>
+                <div><dt>结束</dt><dd id="end-time">—</dd></div>
+              </dl>
+            </div>
           </div>
         </div>
-        <button class="map-toggle" id="map-toggle" type="button" aria-controls="map-panel" hidden>
+        <button class="map-toggle" id="map-toggle" type="button" aria-controls="map-viewport" hidden>
           <span id="map-toggle-label"></span>
           <time id="map-toggle-time"></time>
           <span class="chevron" aria-hidden="true"></span>
@@ -79,25 +81,32 @@
       </section>
     </div>
 
-    <button class="schedule-toggle" id="schedule-toggle" type="button" aria-haspopup="dialog" aria-controls="schedule">
+    <button class="schedule-toggle" id="schedule-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="schedule">
       <span>查看轮换排期</span>
       <span class="chevron" aria-hidden="true"></span>
     </button>
   </main>
 
+  <div class="schedule-shade" id="schedule-shade" aria-hidden="true" hidden></div>
   <dialog class="schedule" id="schedule" aria-labelledby="schedule-title">
     <div class="schedule-panel">
-      <header class="schedule-head">
+      <div class="schedule-handoff" id="schedule-handoff" aria-hidden="true" hidden>
+        <span>查看轮换排期</span>
+        <span class="chevron"></span>
+      </div>
+      <header class="schedule-head" id="schedule-head">
         <h2 id="schedule-title">轮换排期</h2>
         <button class="schedule-close" id="schedule-close" type="button" aria-label="收起轮换排期" autofocus>
           <span class="chevron" aria-hidden="true"></span>
         </button>
       </header>
-      <div class="schedule-meta">
-        <span>本地时间</span>
-        <time id="local-clock">—</time>
+      <div class="schedule-content">
+        <div class="schedule-meta">
+          <span>本地时间</span>
+          <time id="local-clock">—</time>
+        </div>
+        <ul class="schedule-list" id="schedule-list" role="list" aria-label="排位地图时段" tabindex="0"></ul>
       </div>
-      <ul class="schedule-list" id="schedule-list" role="list" aria-label="排位地图时段" tabindex="0"></ul>
     </div>
   </dialog>
 
