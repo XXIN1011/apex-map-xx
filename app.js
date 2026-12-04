@@ -116,16 +116,42 @@
     return 'UTC' + (minutes < 0 ? '−' : '+') + pad(Math.floor(absolute / 60)) + ':' + pad(absolute % 60);
   }
 
-  function loadArtwork(map) {
-    if (images.has(map)) return;
+  function loadArtwork(map, priority) {
+    const cached = images.get(map);
+    if (cached) {
+      if (priority === 'high') cached.fetchPriority = 'high';
+      return cached;
+    }
+
+    const picture = document.createElement('picture');
+    const mobile = document.createElement('source');
+    mobile.media = '(max-width: 739px)';
+    mobile.srcset = './maps/mobile/' + map.image;
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
+    img.fetchPriority = priority;
     img.style.objectPosition = map.focus;
+    picture.append(mobile, img);
+    artwork.append(picture);
     img.src = './maps/' + map.image;
     images.set(map, img);
-    artwork.append(img);
-    img.decode?.().catch(() => {});
+    return img;
+  }
+
+  function preloadNextArtwork(visible, map) {
+    if (images.has(map)) return;
+    // 留一帧给首图完成绘制，再启动下一张图的请求。
+    const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (next?.map === map) loadArtwork(map, 'low');
+    }));
+    if (visible.decode) {
+      visible.decode().then(afterPaint, afterPaint);
+    } else if (visible.complete) {
+      afterPaint();
+    } else {
+      for (const event of ['load', 'error']) visible.addEventListener(event, afterPaint, { once: true });
+    }
   }
 
   function renderMapPanel(fields, date, preview) {
@@ -166,11 +192,11 @@
     mapToggle.hidden = mapPreview.hidden = !next;
     artwork.hidden = !active;
     renderMapPanel(mapFields, date, showingNext);
-    if (active) loadArtwork(current.map);
-    if (next) {
-      loadArtwork(next.map);
-      renderMapPanel(previewFields, date, !showingNext);
+    if (active) {
+      const visible = loadArtwork(slot.map, 'high');
+      if (next && !showingNext) preloadNextArtwork(visible, next.map);
     }
+    if (next) renderMapPanel(previewFields, date, !showingNext);
     for (const [map, image] of images) image.classList.toggle('is-visible', map === slot.map);
 
     if (next) {
@@ -366,7 +392,7 @@
       progress: 0, target: 0, frame: 0,
       direction: showingNext ? 1 : -1,
       distance: mapViewport.clientHeight,
-      image: images.get((showingNext ? current : next).map),
+      image: loadArtwork((showingNext ? current : next).map, 'high'),
       duration: (distance) => 270 * (0.52 + 0.48 * distance),
       ease: (t, slope) => smooth(t) + slope * t * (1 - t) ** 2,
       paint() {
